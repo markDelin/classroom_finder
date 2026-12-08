@@ -25,3 +25,5 @@ assets/uploads/*
 
 # Application logs
 logs/*.log
+
+qr/lib/cache/

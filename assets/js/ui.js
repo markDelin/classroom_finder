@@ -270,6 +270,22 @@
     }
   });
 
+  // CSP-safe replacement for inline onchange handlers.
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (t instanceof HTMLSelectElement && t.dataset.autosubmit !== undefined && t.form) {
+      t.form.submit();
+      return;
+    }
+    if (t instanceof HTMLInputElement && t.type === 'date' && t.dataset.autosubmit !== undefined && t.form) {
+      t.form.submit();
+      return;
+    }
+    if (t instanceof HTMLSelectElement && t.id && t.id.indexOf('pp_') === 0 && t.value) {
+      window.location.href = t.value;
+    }
+  });
+
   document.addEventListener('click', function (ev) {
     var openDetails = document.querySelectorAll('details.mini-details[open]');
     if (!openDetails.length) return;
@@ -326,9 +342,14 @@
   }, true);
 
   document.addEventListener('click', function (ev) {
+    var back = ev.target.closest('[data-go-back]');
+    if (back) {
+      if (history.length > 1) { history.back(); }
+      else { window.location.href = back.dataset.home || 'index.php'; }
+      return;
+    }
     var btn = ev.target.closest('.password-toggle-btn');
     if (!btn) return;
-
     var wrapper = btn.closest('.password-toggle-wrapper') || btn.parentElement;
     var input = wrapper ? wrapper.querySelector('input') : null;
     if (!input) return;

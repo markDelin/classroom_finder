@@ -86,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'import_csv') {
         $replace = !empty($_POST['replace_existing']);
         $file = $_FILES['csv_file'] ?? [];
-        if (empty($file) || !isset($file['tmp_name']) || !is_file((string)$file['tmp_name'])) {
+        if (empty($file) || !isset($file['tmp_name']) || !is_uploaded_file((string)$file['tmp_name'])) {
             $fail('Please select a CSV file to import.');
         }
         $res = schedule_import_csv((string)$file['tmp_name'], $replace, (int)$admin['id']);
@@ -188,7 +188,7 @@ render_header('Print Schedules', ['prefix' => '../', 'nav' => 'admin', 'active' 
             data-modal-form="#importCsvForm"
             data-title="Import schedule CSV"
             data-confirm-text="Import"><?= icon('file-up') ?> Import <span class="hide-mobile">CSV</span></button>
-    <button class="btn btn--ghost btn--sm" type="button" onclick="cfPrintSchedule()"><?= icon('printer') ?> Print <span class="hide-mobile">schedule</span></button>
+    <button class="btn btn--ghost btn--sm" type="button" data-print-schedule="<?php if ($sheetRoom && !empty($sheetRoom['schedule_file']) && strtolower(pathinfo($sheetRoom['schedule_file'], PATHINFO_EXTENSION)) === 'pdf') echo e('../' . $sheetRoom['schedule_file']); ?>"><?= icon('printer') ?> Print <span class="hide-mobile">schedule</span></button>
   </div>
   <p class="muted">Rooms are shown as OCCUPIED and cannot be taken during their scheduled class times. Lecturers can open a room instantly when a class is not meeting; those reports appear below.</p>
 </div>
@@ -196,7 +196,7 @@ render_header('Print Schedules', ['prefix' => '../', 'nav' => 'admin', 'active' 
 <div class="no-print">
 <form method="get" class="filter-row">
   <input type="search" name="q" placeholder="Search subject, section, instructor, room…" value="<?= e($q) ?>">
-  <select name="room" onchange="this.form.submit()" style="flex:1; max-width:24rem">
+  <select name="room" data-autosubmit style="flex:1; max-width:24rem">
     <option value="">All classrooms</option>
     <?php foreach ($rooms as $r): ?>
       <option value="<?= (int)$r['id'] ?>" <?= $filterRoom === (int)$r['id'] ? 'selected' : '' ?>>
@@ -848,24 +848,6 @@ $importedRooms = array_values(array_filter($rooms, static fn($r) => !empty($r['s
   </label>
 </form>
 
-<script>
-function cfPrintSchedule() {
-  <?php if ($sheetRoom && !empty($sheetRoom['schedule_file'])): ?>
-    <?php
-    $singleExt = strtolower(pathinfo($sheetRoom['schedule_file'], PATHINFO_EXTENSION));
-    ?>
-    <?php if ($singleExt === 'pdf'): ?>
-      window.open('../<?= e($sheetRoom['schedule_file']) ?>', '_blank');
-      return;
-    <?php endif; ?>
-  <?php endif; ?>
-  var orig = document.title;
-  document.title = 'Classroom-Schedules-<?= date('Ymd') ?>';
-  window.addEventListener('afterprint', function () {
-    document.title = orig;
-  }, { once: true });
-  window.print();
-}
-</script>
 
-<?php render_footer(['assets/js/admin-modals.js']); ?>
+
+<?php render_footer(['assets/js/admin-modals.js', 'assets/js/schedules-print.js']); ?>

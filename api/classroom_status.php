@@ -92,5 +92,5 @@ json_response([
                 'end'      => $r['session_end'],
             ],
         ];
-    }, $rooms),
+    }, $pg['rooms']),
 ]);

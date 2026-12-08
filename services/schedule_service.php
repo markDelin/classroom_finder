@@ -404,9 +404,12 @@ function schedule_upload_sheet(int $classroomId, array $file, ?int $adminId = nu
     }
 
     $uploadDir = __DIR__ . '/../assets/uploads/schedules';
+    // ponytail: write PHP-deny guard even when dir pre-exists.
     if (!is_dir($uploadDir)) {
         @mkdir($uploadDir, 0755, true);
-        @file_put_contents($uploadDir . '/.htaccess', "Options -ExecCGI\nRemoveHandler .php .phtml .php3 .php4 .php5 .php7\n<FilesMatch \"\.(?i:php|phtml|php3|php4|php5|php7)\$\">\n  Order Deny,Allow\n  Deny from all\n</FilesMatch>\n");
+    }
+    if (!is_file($uploadDir . '/.htaccess')) {
+        @file_put_contents($uploadDir . '/.htaccess', "Options -ExecCGI\nRemoveHandler .php .phtml .php3 .php4 .php5 .php7\n<FilesMatch \"\\.(?i:php|phtml|php3|php4|php5|php7)$\">\n  Order Deny,Allow\n  Deny from all\n</FilesMatch>\n");
     }
 
     if (!empty($roomData['schedule_file'])) {
@@ -638,6 +641,31 @@ function schedule_import_csv(string $tmpFilePath, bool $replaceExisting = false,
             $pdo->prepare("DELETE FROM class_schedules WHERE classroom_id IN ({$placeholders})")->execute($roomList);
         }
 
+        // ponytail: reject overlaps (within CSV or vs DB) instead of inserting conflicting slots.
+        $accepted = [];
+        $conflictStmt = $pdo->prepare(
+            'SELECT subject FROM class_schedules
+             WHERE classroom_id = ? AND day_of_week = ? AND is_active = 1
+               AND start_time < ? AND end_time > ? LIMIT 1'
+        );
+        $keptRows = [];
+        $skipped = 0;
+        foreach ($rowsToInsert as $r) {
+            $key = $r['classroom_id'] . ':' . $r['day_of_week'];
+            $clash = false;
+            foreach ($accepted[$key] ?? [] as $a) {
+                if ($r['start_time'] < $a[1] && $r['end_time'] > $a[0]) { $clash = true; break; }
+            }
+            if (!$clash) {
+                $conflictStmt->execute([$r['classroom_id'], $r['day_of_week'], $r['end_time'], $r['start_time']]);
+                $clash = $conflictStmt->fetch() !== false;
+            }
+            if ($clash) { $skipped++; continue; }
+            $accepted[$key][] = [$r['start_time'], $r['end_time']];
+            $keptRows[] = $r;
+        }
+        $rowsToInsert = $keptRows;
+
         $ins = $pdo->prepare(
             'INSERT INTO class_schedules (classroom_id, day_of_week, start_time, end_time, subject, section, instructor, is_active)
              VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
@@ -672,6 +700,9 @@ function schedule_import_csv(string $tmpFilePath, bool $replaceExisting = false,
     $msg = "Imported {$insertedCount} schedule slot(s) for " . count($touchedRoomIds) . " classroom(s).";
     if (!empty($rowErrors)) {
         $msg .= ' (' . count($rowErrors) . ' rows skipped with issues).';
+    }
+    if (isset($skipped) && $skipped > 0) {
+        $msg .= " ({$skipped} overlapping row(s) skipped).";
     }
 
     return [

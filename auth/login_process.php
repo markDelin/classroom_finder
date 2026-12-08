@@ -28,9 +28,10 @@ if (!$auth['ok']) {
     $back($auth['error']);
 }
 
-// Regenerate session ID to prevent session fixation attacks
+// Regenerate session ID + CSRF token to prevent session fixation attacks
 $user = $auth['user'];
 session_regenerate_id(true);
+$_SESSION['csrf'] = bin2hex(random_bytes(32));
 $_SESSION['user_id'] = (int)$user['id'];
 log_action('LOGIN', (int)$user['id'], null, ucfirst($user['role']) . ' logged in');
 

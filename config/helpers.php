@@ -38,47 +38,7 @@ if (!function_exists('mb_strtoupper')) {
 
 date_default_timezone_set('Asia/Manila');
 
-// hardcoded assets (campus background & school logo) exist
-(static function (): void {
-    $imgDir = __DIR__ . '/../assets/img';
-    if (!is_dir($imgDir)) {
-        @mkdir($imgDir, 0777, true);
-    }
-    $bgWebp = $imgDir . '/campus-bg.webp';
-    $bgUploadWebp = __DIR__ . '/../assets/uploads/campus-bg.webp';
-
-    if (!is_file($bgWebp) || filesize($bgWebp) === 0) {
-        if (is_file($bgUploadWebp) && filesize($bgUploadWebp) > 0) {
-            @copy($bgUploadWebp, $bgWebp);
-        }
-    } elseif (!is_file($bgUploadWebp) || filesize($bgUploadWebp) === 0) {
-        if (is_file($bgWebp) && filesize($bgWebp) > 0) {
-            @copy($bgWebp, $bgUploadWebp);
-        }
-    }
-    // Remove obsolete heavy jpg files if webp is active
-    if (is_file($bgWebp) && filesize($bgWebp) > 0) {
-        $oldJpg = $imgDir . '/campus-bg.jpg';
-        if (is_file($oldJpg)) {
-            @unlink($oldJpg);
-        }
-        $oldUploadJpg = __DIR__ . '/../assets/uploads/campus-bg.jpg';
-        if (is_file($oldUploadJpg)) {
-            @unlink($oldUploadJpg);
-        }
-    }
-    $logoFile = $imgDir . '/logo.png';
-    if (!file_exists($logoFile) || filesize($logoFile) === 0) {
-        $trackedLogo = __DIR__ . '/../assets/uploads/logo-3146dc738a66.png';
-        if (file_exists($trackedLogo)) {
-            @copy($trackedLogo, $logoFile);
-        }
-    }
-    $initScript = __DIR__ . '/../init_assets.php';
-    if (file_exists($initScript)) {
-        @unlink($initScript);
-    }
-})();
+// ponytail: asset files are tracked in repo (assets/img/*) — no per-request copy/unlink side-effects.
 
 const APP_NAME = 'Classroom Finder';
 
@@ -129,7 +89,8 @@ function boot_session(): void
         header('X-Content-Type-Options: nosniff');
         header('X-Frame-Options: SAMEORIGIN');
         header('Referrer-Policy: strict-origin-when-cross-origin');
-        header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self';");
+        // ponytail: no 'unsafe-inline' scripts — inline handlers/scripts moved to external JS.
+        header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self';");
         if ($secure) {
             header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
         }

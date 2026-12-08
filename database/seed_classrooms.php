@@ -15,9 +15,10 @@ $pdo = db();
 $stUser = $pdo->query('SELECT id FROM users ORDER BY id ASC LIMIT 1');
 $userId = (int)($stUser ? $stUser->fetchColumn() : 0);
 if ($userId === 0) {
-    $pdo->prepare("INSERT INTO users (staff_id, email, username, password, role, account_status)
-                   VALUES ('ADMIN-001', 'admin@example.com', 'admin', 'seeded', 'admin', 'approved')")
-        ->execute();
+    // ponytail: never seed a known plaintext admin credential.
+    $pdo->prepare("INSERT INTO users (full_name, staff_id, email, username, password, role, account_status)
+                   VALUES ('Administrator', 'ADMIN-001', 'admin@example.com', 'admin', ?, 'admin', 'approved')")
+        ->execute([password_hash(bin2hex(random_bytes(18)), PASSWORD_DEFAULT)]);
     $userId = (int)$pdo->lastInsertId();
 }
 
@@ -108,7 +109,7 @@ try {
             $stmtUpdate->execute([$c['floor'], $c['capacity'], $c['room_type'], $c['note'], $roomId]);
             $updated++;
         } else {
-            $token = bin2hex(random_bytes(4));
+            $token = bin2hex(random_bytes(16));
             $stmtInsert->execute([
                 $c['room_number'],
                 $c['building'],

@@ -54,12 +54,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if (!$errors) {
-            db()->prepare(
-                'INSERT INTO users (full_name, staff_id, email, username, password, role, account_status)
-                 VALUES (?, ?, ?, ?, ?, \'admin\', \'approved\')'
-            )->execute([$fullName, $staffId, $email, $username, password_hash($password, PASSWORD_DEFAULT)]);
-
-            $id = (int)db()->lastInsertId();
+            // ponytail: transaction + re-count closes concurrent-setup race (two first admins).
+            $pdo = db();
+            $pdo->beginTransaction();
+            try {
+                $n = (int)$pdo->query('SELECT COUNT(*) AS n FROM users')->fetch()['n'];
+                if ($n > 0) {
+                    $pdo->rollBack();
+                    redirect('index.php');
+                }
+                $pdo->prepare(
+                    'INSERT INTO users (full_name, staff_id, email, username, password, role, account_status)
+                     VALUES (?, ?, ?, ?, ?, \'admin\', \'approved\')'
+                )->execute([$fullName, $staffId, $email, $username, password_hash($password, PASSWORD_DEFAULT)]);
+                $id = (int)$pdo->lastInsertId();
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
             log_action('SETUP_ADMIN', $id, null, 'Initial administrator created: ' . $username);
 
             @file_put_contents(__DIR__ . '/installed.lock', date('c'));

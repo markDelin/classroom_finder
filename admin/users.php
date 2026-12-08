@@ -5,7 +5,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/../auth/auth_check.php';
 
 $admin = require_admin();
-$back  = $_POST['back'] ?? 'users.php';
+// ponytail: allowlist redirect target — arbitrary `back` was an open redirect.
+$backRaw = (string)($_POST['back'] ?? 'users.php');
+$backParts = parse_url($backRaw);
+$backPath = (string)($backParts['path'] ?? '');
+$back = (!isset($backParts['scheme']) && !isset($backParts['host']) && basename($backPath) === 'users.php')
+    ? $backPath . (isset($backParts['query']) ? '?' . $backParts['query'] : '')
+    : 'users.php';
 $fail  = function (string $msg) use ($back) {
     flash('error', $msg);
     redirect($back);
@@ -156,7 +162,7 @@ render_header('Users', ['prefix' => '../', 'nav' => 'admin', 'active' => 'users'
 
 <form method="get" class="filter-row">
   <input type="search" name="q" placeholder="Search name, username, email, staff ID, department…" value="<?= e($q) ?>">
-  <select name="status" onchange="this.form.submit()">
+  <select name="status" data-autosubmit>
     <option value="">All status</option>
     <?php foreach (['pending' => 'Pending', 'approved' => 'Approved', 'suspended' => 'Suspended', 'rejected' => 'Rejected'] as $k => $lbl): ?>
       <option value="<?= $k ?>" <?= $statusF === $k ? 'selected' : '' ?>><?= $lbl ?></option>

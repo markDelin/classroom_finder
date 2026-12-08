@@ -4,6 +4,15 @@ declare(strict_types=1);
 // Cron Expire: background job releasing expired room sessions via CLI or web invocation.
 require_once __DIR__ . '/../config/helpers.php';
 
+// ponytail: state-changing job — CLI only, or ?key= matching env CRON_KEY.
+if (PHP_SAPI !== 'cli') {
+    $cronKey = getenv('CRON_KEY');
+    if (!is_string($cronKey) || $cronKey === '' || !hash_equals($cronKey, (string)($_GET['key'] ?? ''))) {
+        http_response_code(403);
+        exit('Forbidden');
+    }
+}
+
 try {
     // Release active sessions whose end_time has passed
     expire_stale();

@@ -491,7 +491,7 @@ render_header('Most Used Classrooms Report', ['prefix' => '../', 'nav' => 'admin
       <a class="btn btn--ghost btn--sm" href="reports.php?<?= e(http_build_query(array_merge($_GET, ['export' => 'csv']))) ?>">
         <?= icon('download') ?> Export CSV
       </a>
-      <button class="btn btn--primary btn--sm" type="button" onclick="cfPrintReport()">
+      <button class="btn btn--primary btn--sm" type="button" data-print-report>
         <?= icon('printer') ?> Print Report
       </button>
     </div>
@@ -509,11 +509,11 @@ render_header('Most Used Classrooms Report', ['prefix' => '../', 'nav' => 'admin
     <form method="get" class="filter-row" style="margin: 0;">
       <div class="date-input-group">
         <span class="small muted">From</span>
-        <input type="date" name="from" value="<?= e($from) ?>" onchange="this.form.submit()">
+        <input type="date" name="from" value="<?= e($from) ?>" data-autosubmit>
       </div>
       <div class="date-input-group">
         <span class="small muted">To</span>
-        <input type="date" name="to" value="<?= e($to) ?>" onchange="this.form.submit()">
+        <input type="date" name="to" value="<?= e($to) ?>" data-autosubmit>
       </div>
       <?php if ($rangesOn): ?>
         <a href="reports.php" class="btn btn--ghost btn--sm">Reset</a>
@@ -671,15 +671,6 @@ render_header('Most Used Classrooms Report', ['prefix' => '../', 'nav' => 'admin
   </article>
 </div>
 
-<script>
-function cfPrintReport() {
-  var orig = document.title;
-  document.title = 'Classroom-Utilization-Report-<?= date('Ymd') ?>';
-  window.addEventListener('afterprint', function () {
-    document.title = orig;
-  }, { once: true });
-  window.print();
-}
-</script>
 
-<?php render_footer(); ?>
+
+<?php render_footer(['assets/js/reports-print.js']); ?>

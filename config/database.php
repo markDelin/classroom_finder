@@ -2,11 +2,15 @@
 declare(strict_types=1);
 
 // Database Configuration: PDO connection factory with host fallback, auto-schema migration, and error handling.
-const DB_HOST = '127.0.0.1';
-const DB_PORT = '3306';
-const DB_NAME = 'classroom_finder';
-const DB_USER = 'root';
-const DB_PASS = '';
+// ponytail: creds from env DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASS; Laragon defaults only when unset.
+(function (): void {
+    $v = static fn(string $k): string => ($x = getenv($k)) !== false && $x !== '' ? $x : ((string)($_SERVER[$k] ?? ''));
+    if (!defined('DB_HOST')) define('DB_HOST', $v('DB_HOST') !== '' ? $v('DB_HOST') : '127.0.0.1');
+    if (!defined('DB_PORT')) define('DB_PORT', $v('DB_PORT') !== '' ? $v('DB_PORT') : '3306');
+    if (!defined('DB_NAME')) define('DB_NAME', $v('DB_NAME') !== '' ? $v('DB_NAME') : 'classroom_finder');
+    if (!defined('DB_USER')) define('DB_USER', $v('DB_USER') !== '' ? $v('DB_USER') : 'root');
+    if (!defined('DB_PASS')) define('DB_PASS', $v('DB_PASS'));
+})();
 
 // Returns a singleton PDO instance with prepared statement emulation disabled
 function db(): PDO
@@ -48,7 +52,7 @@ function db(): PDO
                         PDO::ATTR_TIMEOUT => 5,
                     ]);
                     $initPdo->exec("CREATE DATABASE IF NOT EXISTS `" . DB_NAME . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-                    $schemaFile = __DIR__ . '/../schema.sql';
+                    $schemaFile = __DIR__ . '/../database/classroom_finder.sql';
                     if (is_file($schemaFile)) {
                         $initPdo->exec("USE `" . DB_NAME . "`");
                         $initPdo->exec(file_get_contents($schemaFile));
@@ -69,7 +73,7 @@ function db(): PDO
         }
     }
 
-    // Fail gracefully with helpful error screen or JSON if unconnectable
+    // Fail gracefully without leaking driver errors to clients
     if (!$pdo) {
         $msg = 'Could not connect to MySQL: ' . ($lastException ? $lastException->getMessage() : 'Unknown error');
         if (function_exists('app_log')) {
@@ -78,23 +82,21 @@ function db(): PDO
         if (defined('CF_WANTS_JSON')) {
             http_response_code(500);
             header('Content-Type: application/json');
-            echo json_encode(['ok' => false, 'error' => $msg]);
+            echo json_encode(['ok' => false, 'error' => 'Database connection failed.']);
         } else {
             http_response_code(500);
             echo '<!doctype html><meta charset="utf-8"><title>Database error</title><body style="font-family:system-ui;max-width:42rem;margin:4rem auto;line-height:1.6;padding:1rem"><h1>Database connection failed</h1>'
-               . '<p style="color:#b91c1c;background:#fee2e2;padding:0.75rem 1rem;border-radius:6px;word-break:break-all">' . htmlspecialchars($msg) . '</p>'
-               . '<p><strong>How to fix:</strong></p><ul>'
-               . '<li>Check credentials in <code>config/database.php</code> (DB_HOST, DB_NAME, DB_USER, DB_PASS). On hosting like InfinityFree, use the MySQL hostname from your control panel (e.g. <code>sqlXXX.infinityfree.com</code>).</li>'
-               . '<li>Import <code>database/classroom_finder.sql</code> via phpMyAdmin into your database.</li>'
-               . '<li>Ensure your database server is active and accessible.</li>'
-               . '</ul></body>';
+               . '<p style="color:#b91c1c;background:#fee2e2;padding:0.75rem 1rem;border-radius:6px">The application could not connect to its database. Check DB config (env DB_HOST/DB_NAME/DB_USER/DB_PASS), create/import the database, and check server logs.</p></body>';
         }
         exit;
     }
 
-    // Align MySQL session timezone with PHP server timezone
+    // Align MySQL session timezone with PHP server timezone (validated offset, inlined via exec — prepared SET fails under native prepares)
     try {
-        $pdo->prepare('SET time_zone = ?')->execute([date('P')]);
+        $tz = date('P');
+        if (preg_match('/^[+-]\d{2}:\d{2}$/', $tz)) {
+            $pdo->exec("SET time_zone = '" . $tz . "'");
+        }
     } catch (Throwable $tzErr) {
         if (function_exists('app_log')) {
             app_log('DEBUG', 'Timezone set notice: ' . $tzErr->getMessage());

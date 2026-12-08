@@ -77,7 +77,7 @@ render_header('Classrooms', ['prefix' => '../', 'nav' => 'admin', 'active' => 'c
 
 <form method="get" class="filter-row">
   <input type="search" name="q" placeholder="Search room number, building, type or note…" value="<?= e($q) ?>">
-  <select name="status" onchange="this.form.submit()">
+  <select name="status" data-autosubmit>
     <option value="">All status</option>
     <option value="available" <?= $statusF === 'available' ? 'selected' : '' ?>>Available</option>
     <option value="occupied" <?= $statusF === 'occupied' ? 'selected' : '' ?>>Occupied</option>

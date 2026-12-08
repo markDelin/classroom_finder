@@ -3,83 +3,24 @@ declare(strict_types=1);
 
 // Admin Settings: institutional branding, session bounds, scan window, and refresh rates.
 require_once __DIR__ . '/../auth/auth_check.php';
+require_once __DIR__ . '/../services/setting_service.php';
 
 $admin = require_admin();
 
-// Configurable integer settings with [min, max, label] bounds
-$intKeys = [
-    'min_duration_minutes'    => [5, 480, 'Minimum occupancy (minutes)'],
-    'max_duration_minutes'    => [15, 1440, 'Maximum occupancy (minutes)'],
-    'duration_step_minutes'   => [5, 120, 'Duration picker step (minutes)'],
-    'landing_refresh_seconds' => [5, 600, 'Landing page refresh (seconds)'],
-    'campus_radius_meters' => [1, 10000, 'Campus geofence radius (meters)'],
-];
-
-// POST: Save updated settings
+// POST (no-JS fallback): full-form save via shared validator. Autosave normally posts per-field via api/settings_save.php.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $fail = function (string $m) {
-        flash('error', $m);
-        redirect('settings.php');
-    };
     if (!check_csrf()) {
-        $fail('Session expired — please try again.');
+        flash('error', 'Session expired — please try again.');
+        redirect('settings.php');
     }
-
-    // 1. Branding & Institution Strings
-    $appName  = trim((string)($_POST['app_name'] ?? ''));
-    if ($appName !== '' && mb_strlen($appName) <= 80) {
-        set_setting('app_name', $appName);
+    $res = settings_save($_POST);
+    foreach ($res['errors'] as $err) {
+        flash('error', $err);
     }
-    $schoolName = trim((string)($_POST['school_name'] ?? ''));
-    if (mb_strlen($schoolName) <= 80) {
-        set_setting('school_name', $schoolName);
-    }
-    $schoolAddress = trim((string)($_POST['school_address'] ?? ''));
-    if (mb_strlen($schoolAddress) <= 120) {
-        set_setting('school_address', $schoolAddress);
-    }
-    $schoolContact = trim((string)($_POST['school_contact'] ?? ''));
-    if (mb_strlen($schoolContact) <= 120) {
-        set_setting('school_contact', $schoolContact);
-    }
-
-    $lat = filter_var($_POST['campus_latitude'] ?? '', FILTER_VALIDATE_FLOAT);
-    $lon = filter_var($_POST['campus_longitude'] ?? '', FILTER_VALIDATE_FLOAT);
-    if ($lat !== false && is_finite((float)$lat) && $lat >= -90 && $lat <= 90) set_setting('campus_latitude', (string)$lat);
-    if ($lon !== false && is_finite((float)$lon) && $lon >= -180 && $lon <= 180) set_setting('campus_longitude', (string)$lon);
-
-    // 2. Numeric Parameter Clamping
-    foreach ($intKeys as $key => [$min, $max, $label]) {
-        $v = filter_var($_POST[$key] ?? '', FILTER_VALIDATE_INT);
-        if ($v !== false && $v >= $min && $v <= $max) {
-            set_setting($key, (string)$v);
-        } elseif ($_POST[$key] !== null && $_POST[$key] !== '') {
-            flash('error', "$label must be between $min and $max — kept the previous value.");
-        }
-    }
-    if (get_setting_int('min_duration_minutes', 15) > get_setting_int('max_duration_minutes', 480)) {
-        set_setting('min_duration_minutes', '15');
-        flash('error', 'Minimum occupancy cannot exceed maximum — minimum was reset.');
-    }
-
-    // 3. Daily Scanning Window (HH:MM format)
-    $dayStart = trim((string)($_POST['scan_day_start'] ?? ''));
-    $dayEnd   = trim((string)($_POST['scan_day_end'] ?? ''));
-    if ($dayStart !== '' && $dayEnd !== '') {
-        $dayStart5 = substr($dayStart, 0, 5);
-        $dayEnd5   = substr($dayEnd, 0, 5);
-        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $dayStart5) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $dayEnd5)) {
-            flash('error', 'Operating hours must be valid times (HH:MM).');
-        } elseif ($dayStart5 >= $dayEnd5) {
-            flash('error', 'Daily scanning start time must be earlier than end time.');
-        } else {
-            set_setting('scan_day_start', $dayStart5);
-            set_setting('scan_day_end', $dayEnd5);
-        }
-    }
-
     log_action('SETTINGS_UPDATE', (int)$admin['id']);
-    flash('success', 'Settings saved.');
+    if ($res['ok']) {
+        flash('success', 'Settings saved.');
+    }
     redirect('settings.php');
 }
 
@@ -96,7 +37,8 @@ render_header('Settings', ['prefix' => '../', 'nav' => 'admin', 'active' => 'set
     <h3>System parameters</h3>
     <p class="muted small">Configure institutional details, room session bounds, and scanning schedules.</p>
   </div>
-  <form method="post">
+  <p class="muted">Changes save automatically when you leave a field.</p>
+  <form method="post" id="settingsForm">
     <?= csrf_field() ?>
 
     <div class="settings-group">
@@ -191,9 +133,6 @@ render_header('Settings', ['prefix' => '../', 'nav' => 'admin', 'active' => 'set
       </div>
     </div>
 
-    <div class="settings-actions">
-      <button class="btn btn--primary" type="submit"><?= icon('circle-check') ?> Save settings</button>
-    </div>
   </form>
 </div>
 
@@ -207,4 +146,4 @@ render_header('Settings', ['prefix' => '../', 'nav' => 'admin', 'active' => 'set
   </ul>
 </div>
 
-<?php render_footer(); ?>
+<?php render_footer(['assets/js/settings-autosave.js']); ?>

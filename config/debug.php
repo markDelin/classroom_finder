@@ -3,14 +3,12 @@ declare(strict_types=1);
 
 // Debug: environment detection, centralized file logging, error/exception handlers, and development trace inspector.
 if (!defined('CF_DEBUG')) {
-    $serverName = (string)($_SERVER['SERVER_NAME'] ?? '');
-    $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-    $isLocal = in_array($serverName, ['localhost', '127.0.0.1', '::1', 'classroom-finder.test', 'classroom_finder.test'], true)
-        || in_array($remoteAddr, ['127.0.0.1', '::1'], true)
-        || (getenv('APP_DEBUG') === 'true')
-        || (isset($_ENV['APP_DEBUG']) && $_ENV['APP_DEBUG'] === 'true');
-
-    define('CF_DEBUG', $isLocal);
+    // ponytail: debug inspector shows source/session — explicit opt-in only, never host/IP heuristics.
+    $debugFlag = getenv('APP_DEBUG');
+    if ($debugFlag === false && isset($_SERVER['APP_DEBUG'])) {
+        $debugFlag = (string)$_SERVER['APP_DEBUG'];
+    }
+    define('CF_DEBUG', is_string($debugFlag) && in_array(strtolower(trim($debugFlag)), ['1', 'true', 'yes', 'on'], true));
 }
 
 if (CF_DEBUG) {

@@ -340,7 +340,7 @@ function page_nav(int $total, int $page, int $perPage = ADMIN_PER_PAGE, string $
     $html .= '<div class="pagination-controls">';
     $html .= '<div class="pagination-per-page">';
     $html .= '<label for="pp_' . e($param) . '">Show</label>';
-    $html .= '<select id="pp_' . e($param) . '" onchange="window.location.href=this.value">';
+    $html .= '<select id="pp_' . e($param) . '">';
     foreach ([10, 25, 50, 100] as $opt) {
         $sel = ($opt === $perPage) ? ' selected' : '';
         $html .= '<option value="' . $perPageUrl($opt) . '"' . $sel . '>' . $opt . '</option>';

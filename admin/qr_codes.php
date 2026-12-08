@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('qr_codes.php');
     }
 
-    // Handle token regeneration: generates new 8-char random alphanumeric token
+    // Handle token regeneration: generates new 32-char random hex token
     if (($_POST['action'] ?? '') === 'regenerate') {
         $id = (int)($_POST['id'] ?? 0);
         $returnPage = max(1, (int)($_POST['page'] ?? 1));
@@ -45,9 +45,9 @@ if ($q !== '')        { $filters['q'] = $q; }
 if ($building !== '') { $filters['building'] = $building; }
 
 // --- 4. Self-Healing Legacy Token Migration ---
-// Ensures all classrooms comply with canonical 8-character token specification
+// Ensures all classrooms comply with canonical 32-character token specification
 try {
-    $stLegacy = db()->query('SELECT id FROM classrooms WHERE LENGTH(qr_token) != 8');
+    $stLegacy = db()->query('SELECT id FROM classrooms WHERE LENGTH(qr_token) != 32');
     if ($stLegacy) {
         $legacy = $stLegacy->fetchAll();
         if ($legacy) {
@@ -76,10 +76,10 @@ render_header('QR Codes', ['prefix' => '../', 'nav' => 'admin', 'active' => 'qr'
   <h1><?= icon('qr-code') ?> <span class="hide-mobile">Classroom </span>QR codes</h1>
   <div class="page-head__actions">
     <!-- Batch Print Buttons: Trigger client-side window.print() workflows -->
-    <button class="btn btn--primary btn--sm" type="button" onclick="cfPrintAllQrs()" title="Print all <?= $total ?> QR codes">
+    <button class="btn btn--primary btn--sm" type="button" id="btnPrintAllQrs" title="Print all <?= $total ?> QR codes">
       <?= icon('printer') ?> <span class="hide-mobile">Print all QRs</span><span class="show-mobile">Print all</span> (<?= $total ?>)
     </button>
-    <button class="btn btn--secondary btn--sm" type="button" id="btnPrintSelected" onclick="cfPrintSelected()" title="Print selected QR codes on this page">
+    <button class="btn btn--secondary btn--sm" type="button" id="btnPrintSelected" title="Print selected QR codes on this page">
       <?= icon('check-square') ?> <span class="hide-mobile">Print selected</span><span class="show-mobile">Selected</span> (<span id="selectedCount"><?= count($rooms) ?></span>)
     </button>
   </div>
@@ -91,7 +91,7 @@ render_header('QR Codes', ['prefix' => '../', 'nav' => 'admin', 'active' => 'qr'
   <form method="get" class="qr-bar__filters">
     <input type="search" name="q" placeholder="Search room number, building…" value="<?= e($q) ?>">
     <?php if ($buildings): ?>
-    <select name="building" onchange="this.form.submit()">
+    <select name="building" data-autosubmit>
       <option value="">All Buildings</option>
       <?php foreach ($buildings as $b): ?>
         <option value="<?= e($b) ?>" <?= $building === $b ? 'selected' : '' ?>><?= e($b) ?></option>
@@ -105,8 +105,8 @@ render_header('QR Codes', ['prefix' => '../', 'nav' => 'admin', 'active' => 'qr'
   </form>
   <!-- Fast bulk selection controls for the current page -->
   <div class="qr-bar__selection">
-    <button class="btn btn--ghost btn--xs" type="button" onclick="cfSelectAllQrs(true)">Select all</button>
-    <button class="btn btn--ghost btn--xs" type="button" onclick="cfSelectAllQrs(false)">Deselect all</button>
+    <button class="btn btn--ghost btn--xs" type="button" data-print-select-all>Select all</button>
+    <button class="btn btn--ghost btn--xs" type="button" data-print-select-none>Deselect all</button>
   </div>
 </div>
 
@@ -120,7 +120,7 @@ render_header('QR Codes', ['prefix' => '../', 'nav' => 'admin', 'active' => 'qr'
           <!-- Master row selection checkbox -->
           <th style="width:38px;text-align:center;">
             <label class="qr-select-th-label" title="Select / deselect all on page">
-              <input type="checkbox" id="checkAllQrs" class="qr-select-check" checked onchange="cfToggleAllOnPage(this.checked)">
+              <input type="checkbox" id="checkAllQrs" class="qr-select-check" checked>
             </label>
           </th>
           <th style="width:54px;">QR</th>
@@ -144,7 +144,7 @@ render_header('QR Codes', ['prefix' => '../', 'nav' => 'admin', 'active' => 'qr'
         <tr id="qr-row-<?= (int)$r['id'] ?>" class="is-selected" data-room-id="<?= (int)$r['id'] ?>" data-room-number="<?= e($r['room_number']) ?>">
           <!-- Row selection checkbox for selective printing -->
           <td style="text-align:center;">
-            <input type="checkbox" class="qr-select-check qr-row-check" value="<?= (int)$r['id'] ?>" checked onchange="cfUpdateSelectedCount()">
+            <input type="checkbox" class="qr-select-check qr-row-check" value="<?= (int)$r['id'] ?>" checked>
           </td>
           <!-- Thumbnail preview linked to full-resolution QR stream -->
           <td class="qr-table__thumb-cell">
@@ -172,7 +172,7 @@ render_header('QR Codes', ['prefix' => '../', 'nav' => 'admin', 'active' => 'qr'
           <td data-label="Actions">
             <!-- .actions-cell: icon-only on <=720px screens via .btn-text hiding -->
             <div class="actions-cell" style="justify-content:flex-end">
-              <button class="btn btn--secondary btn--sm" type="button" onclick="cfPrintSingleQr(<?= (int)$r['id'] ?>)" title="Print QR poster for Room <?= e($r['room_number']) ?>">
+              <button class="btn btn--secondary btn--sm" type="button" data-print-single="<?= (int)$r['id'] ?>" title="Print QR poster for Room <?= e($r['room_number']) ?>">
                 <?= icon('printer') ?> <span class="btn-text">Print</span>
               </button>
               <form method="post" class="inline-form qr-regen-form" data-confirm="Regenerate the QR token for room <?= e($r['room_number']) ?>? Any previously printed code stops working.">
@@ -212,179 +212,4 @@ render_header('QR Codes', ['prefix' => '../', 'nav' => 'admin', 'active' => 'qr'
   <?php endforeach; ?>
 </div>
 
-<!-- ========================================================================
-     Client-Side Selection & Print Coordination Scripts
-     ======================================================================== -->
-<script>
-/**
- * Synchronizes row selection count and updates master checkbox and print button states.
- */
-function cfUpdateSelectedCount() {
-  var checks = document.querySelectorAll('.qr-row-check');
-  var count = 0;
-  var allChecked = (checks.length > 0);
-  checks.forEach(function (c) {
-    var row = c.closest('tr');
-    if (c.checked) {
-      count++;
-      if (row) { row.classList.add('is-selected'); row.classList.remove('is-unselected'); }
-    } else {
-      allChecked = false;
-      if (row) { row.classList.remove('is-selected'); row.classList.add('is-unselected'); }
-    }
-  });
-  var countEl = document.getElementById('selectedCount');
-  if (countEl) countEl.textContent = count;
-  var labelEl = document.getElementById('selectedLabel');
-  if (labelEl) labelEl.textContent = count;
-  var btn = document.getElementById('btnPrintSelected');
-  if (btn) btn.disabled = (count === 0);
-  var master = document.getElementById('checkAllQrs');
-  if (master) {
-    master.checked = allChecked;
-    master.indeterminate = (count > 0 && !allChecked);
-  }
-}
-
-/**
- * Toggles all checkboxes on the current active page.
- */
-function cfToggleAllOnPage(checked) {
-  document.querySelectorAll('.qr-row-check').forEach(function (c) {
-    c.checked = checked;
-  });
-  cfUpdateSelectedCount();
-}
-
-/**
- * Bulk select or deselect shortcut for all rows on page.
- */
-function cfSelectAllQrs(check) {
-  cfToggleAllOnPage(check);
-}
-
-/**
- * Prepares printable sheet DOM: hides non-matching posters and inserts page-break spacers
- * every 6 cards to maintain consistent multi-page alignment.
- *
- * @param {Function} filterFn Predicate callback receiving poster DOM element
- * @return {number} Count of visible posters prepared
- */
-function cfPreparePrint(filterFn) {
-  document.querySelectorAll('.qr-print-spacer').forEach(function (s) {
-    s.remove();
-  });
-  var posters = document.querySelectorAll('.qr-poster');
-  var visibleIndex = 0;
-  posters.forEach(function (p) {
-    p.classList.remove('is-page-end');
-    if (filterFn(p)) {
-      p.classList.remove('is-print-hidden');
-      p.style.opacity = '1';
-      visibleIndex++;
-      if (visibleIndex % 6 === 1) {
-        var spacer = document.createElement('div');
-        spacer.className = 'qr-print-spacer';
-        p.parentNode.insertBefore(spacer, p);
-      }
-      if (visibleIndex % 6 === 0) {
-        p.classList.add('is-page-end');
-      }
-    } else {
-      p.classList.add('is-print-hidden');
-    }
-  });
-  return visibleIndex;
-}
-
-var cfOriginalTitle = document.title;
-
-/**
- * Restores DOM state and resets document title after print preview/dialog closes.
- */
-function cfRestorePrint() {
-  document.querySelectorAll('.qr-print-spacer').forEach(function (s) {
-    s.remove();
-  });
-  document.querySelectorAll('.qr-poster').forEach(function (p) {
-    p.classList.remove('is-print-hidden');
-    p.classList.remove('is-page-end');
-    p.style.opacity = '';
-  });
-  if (cfOriginalTitle) {
-    document.title = cfOriginalTitle;
-  }
-}
-
-/**
- * Triggers batch print for all registered classroom posters in the system.
- */
-function cfPrintAllQrs() {
-  cfOriginalTitle = document.title;
-  document.title = 'Classroom-QR-Codes';
-  cfPreparePrint(function () {
-    return true;
-  });
-  window.print();
-}
-
-/**
- * Triggers selective print for classrooms currently checked in the directory table.
- */
-function cfPrintSelected() {
-  var selectedCards = {};
-  var selectedRoomNumbers = [];
-  document.querySelectorAll('.qr-row-check:checked').forEach(function (c) {
-    selectedCards[c.value] = true;
-    var row = c.closest('tr');
-    if (row && row.dataset.roomNumber) {
-      selectedRoomNumbers.push(row.dataset.roomNumber);
-    }
-  });
-  if (Object.keys(selectedCards).length === 0) {
-    if (window.cfToast) { cfToast('warning', 'Please select at least one QR code to print.'); }
-    else { alert('Please select at least one QR code to print.'); }
-    return;
-  }
-  cfOriginalTitle = document.title;
-  if (selectedRoomNumbers.length === 1) {
-    document.title = 'Classroom-QR-Room-' + selectedRoomNumbers[0];
-  } else {
-    document.title = 'Classroom-QR-Codes';
-  }
-  cfPreparePrint(function (p) {
-    return !!selectedCards[p.dataset.roomId];
-  });
-  window.print();
-}
-
-/**
- * Prints a single classroom door poster for the specified room ID.
- *
- * @param {number} roomId Target classroom ID
- */
-function cfPrintSingleQr(roomId) {
-  cfOriginalTitle = document.title;
-  var card = document.getElementById('qr-' + roomId);
-  var roomNo = (card && card.dataset.roomNumber) ? card.dataset.roomNumber : roomId;
-  document.title = 'Classroom-QR-Room-' + roomNo;
-  cfPreparePrint(function (p) {
-    return String(p.dataset.roomId) === String(roomId);
-  });
-  window.print();
-}
-
-// Native browser Ctrl+P shortcut handler: defaults to printing all QR posters
-window.addEventListener('beforeprint', function () {
-  if (!document.querySelector('.qr-poster.is-print-hidden') && !document.querySelector('.qr-poster.is-page-end')) {
-    cfOriginalTitle = document.title;
-    document.title = 'Classroom-QR-Codes';
-    cfPreparePrint(function () { return true; });
-  }
-});
-
-// Cleanup listener after print dialog dismisses
-window.addEventListener('afterprint', cfRestorePrint);
-</script>
-
-<?php render_footer(); ?>
+<?php render_footer(['assets/js/qr-codes.js']); ?>

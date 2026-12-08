@@ -119,4 +119,4 @@ render_header('Change Password', [
   </form>
 </div>
 
-<?php render_footer(['prefix' => '']); ?>
+<?php render_footer(); ?>

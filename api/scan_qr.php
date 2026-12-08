@@ -37,6 +37,13 @@ if ($activeSession = get_active_session_for((int)$user['id'])) {
     ], 400);
 }
 
+// Throttle token probing: 10 invalid tokens / minute / user.
+$throttle = db()->prepare("SELECT COUNT(*) AS n FROM activity_logs WHERE action = 'SCAN_INVALID_TOKEN' AND user_id = ? AND timestamp >= (NOW() - INTERVAL 1 MINUTE)");
+$throttle->execute([(int)$user['id']]);
+if ((int)($throttle->fetch()['n'] ?? 0) >= 10) {
+    json_response(['ok' => false, 'error' => 'Too many invalid scans. Wait a minute and try again.', 'code' => 'throttled'], 429);
+}
+
 $input = request_input();
 require_once __DIR__ . '/../config/geofence.php';
 if (!geofence_check($input['latitude'] ?? null, $input['longitude'] ?? null, $input['accuracy'] ?? null)) {

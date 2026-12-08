@@ -81,7 +81,7 @@ render_header($err['title'] . ' — ' . $code, ['prefix' => $prefix, 'wide' => t
           <?= icon('lock') ?> Log In
         </a>
       <?php endif; ?>
-      <button type="button" onclick="history.length > 1 ? history.back() : (location.href = '<?= e($homeUrl) ?>')" class="btn btn--ghost">
+      <button type="button" data-go-back data-home="<?= e($homeUrl) ?>" class="btn btn--ghost">
         <?= icon('arrow-left') ?> Go back
       </button>
     </div>

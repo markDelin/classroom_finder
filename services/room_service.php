@@ -19,11 +19,11 @@ function room_get_by_token(string $token): ?array
     return $room ?: null;
 }
 
-// Generate unique 8-character hex token for QR door posters
+// Generate unique 32-char hex token for QR door posters (128-bit; schema VARCHAR(32))
 function room_generate_token(): string
 {
     do {
-        $token = bin2hex(random_bytes(4));
+        $token = bin2hex(random_bytes(16));
         $exists = db()->prepare('SELECT 1 FROM classrooms WHERE qr_token = ? LIMIT 1');
         $exists->execute([$token]);
     } while ($exists->fetch());
@@ -84,6 +84,7 @@ function room_get_with_status(int $id): ?array
          LEFT JOIN schedule_force_open fo
                 ON fo.schedule_id = cs.id AND fo.exc_date = :today
          WHERE c.id = :id
+         ORDER BY cs.start_time ASC, s.start_time ASC
          LIMIT 1"
     );
     $st->execute([
@@ -128,27 +129,32 @@ function room_fetch_all(array $f = []): array
     $curtime = date('H:i:s');
     $today   = date('Y-m-d');
 
+    // ponytail: correlated subqueries keep session/schedule fields from one row each (was MAX() mixing).
     $sql = "SELECT c.*,
-                   MAX(s.id)         AS session_id,
-                   MAX(s.start_time) AS session_start,
-                   MAX(s.end_time)   AS session_end,
-                   MAX(su.full_name) AS session_lecturer,
-                   MAX(cs.id)          AS sched_id,
-                   MAX(cs.subject)     AS sched_subject,
-                   MAX(cs.section)     AS sched_section,
-                   MAX(cs.instructor)  AS sched_instructor,
-                   MAX(cs.start_time)  AS sched_start,
-                   MAX(cs.end_time)    AS sched_end,
-                   MAX(fo.id)          AS force_open_id
+                   s.id            AS session_id,
+                   s.start_time    AS session_start,
+                   s.end_time      AS session_end,
+                   su.full_name    AS session_lecturer,
+                   cs.id           AS sched_id,
+                   cs.subject      AS sched_subject,
+                   cs.section      AS sched_section,
+                   cs.instructor   AS sched_instructor,
+                   cs.start_time   AS sched_start,
+                   cs.end_time     AS sched_end,
+                   fo.id           AS force_open_id
             FROM classrooms c
-            LEFT JOIN classroom_sessions s
-                   ON s.classroom_id = c.id AND s.status = 'active'
-                  AND s.end_time > :now
+            LEFT JOIN (
+                SELECT * FROM classroom_sessions
+                WHERE status = 'active' AND end_time > :now
+                ORDER BY start_time ASC LIMIT 18446744073709551615
+            ) s ON s.classroom_id = c.id
             LEFT JOIN users su ON su.id = s.user_id
-            LEFT JOIN class_schedules cs
-                   ON cs.classroom_id = c.id AND cs.is_active = 1
-                  AND cs.day_of_week = :dow
-                  AND cs.start_time <= :curtime1 AND cs.end_time > :curtime2
+            LEFT JOIN (
+                SELECT * FROM class_schedules
+                WHERE is_active = 1 AND day_of_week = :dow
+                  AND start_time <= :curtime1 AND end_time > :curtime2
+                ORDER BY start_time ASC LIMIT 18446744073709551615
+            ) cs ON cs.classroom_id = c.id
             LEFT JOIN schedule_force_open fo
                    ON fo.schedule_id = cs.id AND fo.exc_date = :today";
 
@@ -192,13 +198,20 @@ function room_fetch_all(array $f = []): array
     if ($where) {
         $sql .= ' WHERE ' . implode(' AND ', $where);
     }
-    $sql .= ' GROUP BY c.id ORDER BY c.building, c.room_number';
+    $sql .= ' ORDER BY c.building, c.room_number, s.start_time ASC, cs.start_time ASC';
 
     $st = db()->prepare($sql);
     $st->execute($params);
 
     $rooms = [];
+    $seenRooms = [];
     foreach ($st->fetchAll() as $r) {
+        // Joins can multiply rows; first ordered row per room wins.
+        $roomKey = (int)$r['id'];
+        if (isset($seenRooms[$roomKey])) {
+            continue;
+        }
+        $seenRooms[$roomKey] = true;
         if ($r['status'] !== 'available') {
             $r['computed']     = 'unavailable';
             $r['available_at'] = null;

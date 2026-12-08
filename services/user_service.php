@@ -24,17 +24,20 @@ function user_authenticate(string $username, string $password): array
         return ['ok' => false, 'error' => 'Enter your username and password.', 'user' => null];
     }
 
+    // IP+username lockout: username-only would let anyone lock out a victim account.
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'CLI');
+    $lockKey = 'Username: ' . $username . ' @ ' . $ip;
     $recentFailsStmt = db()->prepare(
         "SELECT COUNT(*) AS fail_count FROM activity_logs
          WHERE action = 'LOGIN_FAILED'
-           AND details = ?
+           AND details LIKE ?
            AND timestamp >= (NOW() - INTERVAL 10 MINUTE)"
     );
-    $recentFailsStmt->execute(['Username: ' . $username]);
+    $recentFailsStmt->execute([$lockKey . '%']);
     $failCount = (int)($recentFailsStmt->fetch()['fail_count'] ?? 0);
     if ($failCount >= 5) {
         if (function_exists('log_action')) {
-            log_action('LOGIN_LOCKOUT', null, null, 'Username: ' . $username);
+            log_action('LOGIN_LOCKOUT', null, null, $lockKey);
         }
         return [
             'ok' => false,
@@ -56,7 +59,7 @@ function user_authenticate(string $username, string $password): array
 
     if (!$valid) {
         if (function_exists('log_action')) {
-            log_action('LOGIN_FAILED', isset($user['id']) ? (int)$user['id'] : null, null, 'Username: ' . $username);
+            log_action('LOGIN_FAILED', isset($user['id']) ? (int)$user['id'] : null, null, 'Username: ' . $username . ' @ ' . $ip);
         }
         return ['ok' => false, 'error' => 'Incorrect username or password.', 'user' => null];
     }
@@ -265,7 +268,8 @@ function user_fetch_all(array $filters = []): array
         $params[] = (string)$filters['status'];
     }
 
-    $sql = 'SELECT * FROM users';
+    // Explicit columns — never return password hashes.
+    $sql = 'SELECT id, full_name, staff_id, email, username, department, role, account_status, created_at FROM users';
     if ($where) {
         $sql .= ' WHERE ' . implode(' AND ', $where);
     }
