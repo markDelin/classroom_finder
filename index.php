@@ -27,12 +27,6 @@ sort($floors);
 $types  = array_values(array_unique(array_column($allRooms, 'room_type')));
 sort($types);
 
-// Tally live availability metrics
-$count = ['available' => 0, 'occupied' => 0, 'unavailable' => 0];
-foreach ($allRooms as $r) {
-    $count[$r['computed']]++;
-}
-
 // First-time setup check: detect empty users table
 $needsSetup = false;
 try {
@@ -109,36 +103,10 @@ render_header('Find a Classroom', ['prefix' => '', 'wide' => true, 'public' => t
       </details>
     </div>
 
-    <div class="chips" role="tablist" aria-label="Status filter">
-      <?php
-      $chip = function (string $val, string $label, string $iconName = '') use ($filters) {
-          $on = $filters['status'] === $val || ($val === '' && $filters['status'] === '');
-          printf(
-              '<button type="button" class="chip-btn%s" data-status="%s">%s %s</button>',
-              $on ? ' is-active' : '',
-              e($val),
-              $iconName ? icon($iconName) : '',
-              e($label)
-          );
-      };
-      $chip('', 'All');
-      $chip('available', 'Available', 'circle-check');
-      $chip('occupied', 'Occupied', 'clock');
-      $chip('unavailable', 'Unavailable', 'ban');
-      ?>
-    </div>
   </form>
-
-  <p class="results-line">
-    <strong id="resultCount"><?= $pg['total'] ?></strong> room(s)
-    <span class="muted stat-dots">
-      <span class="dot dot--ok"></span><?= $count['available'] ?> available ·
-      <span class="dot dot--danger"></span><?= $count['occupied'] ?> occupied ·
-      <span class="dot dot--off"></span><?= $count['unavailable'] ?> unavailable
-    </span>
-    <span class="muted small" id="updatedAt"></span>
-  </p>
 </section>
+
+<div id="buildingChips"><?= room_building_chips_html($rooms, (string)($filters['building'] ?? '')) ?></div>
 
 <div id="roomResults" aria-live="polite">
   <section id="roomGrid" class="room-grid" data-refresh="<?= get_setting_int('landing_refresh_seconds', 15) ?>" data-page="<?= $pg['page'] ?>">

@@ -211,7 +211,47 @@ function room_card(array $r, int $i = 0): string
     return (string)ob_get_clean();
 }
 
-// Renders grid of room cards or empty state illustration
+// Renders building switcher chips (All + one per building present in $rooms).
+// Active chip = $activeBuilding ('' = All). Counts reflect $rooms totals.
+function room_building_chips_html(array $rooms, string $activeBuilding = ''): string
+{
+    if (!$rooms) {
+        return '';
+    }
+    $groups = room_group_by_building($rooms);
+    $totalAll = count($rooms);
+    $availAll = 0;
+    foreach ($rooms as $r) {
+        if ($r['computed'] === 'available') {
+            $availAll++;
+        }
+    }
+    $html = '<div class="building-chips" role="tablist" aria-label="Building">'
+          . '<button type="button" class="building-chip' . ($activeBuilding === '' ? ' is-active' : '') . '" data-building="" role="tab" aria-selected="' . ($activeBuilding === '' ? 'true' : 'false') . '">'
+          . icon('building-2') . '<span>All buildings</span>'
+          . '<span class="building-chip__count">' . $totalAll . '</span>'
+          . '<span class="building-chip__avail">' . $availAll . ' free</span>'
+          . '</button>';
+    foreach ($groups as $building => $group) {
+        $avail = 0;
+        foreach ($group as $r) {
+            if ($r['computed'] === 'available') {
+                $avail++;
+            }
+        }
+        $on = $activeBuilding === $building;
+        $html .= '<button type="button" class="building-chip' . ($on ? ' is-active' : '') . '" data-building="' . e($building) . '" role="tab" aria-selected="' . ($on ? 'true' : 'false') . '">'
+               . icon('building-2') . '<span>' . e($building) . '</span>'
+               . '<span class="building-chip__count">' . count($group) . '</span>'
+               . '<span class="building-chip__avail">' . $avail . ' free</span>'
+               . '</button>';
+    }
+    $html .= '</div>';
+    return $html;
+}
+
+// Renders grid of room cards grouped by building (building-major, available-first within group),
+// or empty state illustration. Each group emits a full-width building header.
 function room_cards_html(array $rooms): string
 {
     if (!$rooms) {
@@ -219,10 +259,61 @@ function room_cards_html(array $rooms): string
              . '<small>Try clearing a filter or a different keyword.</small></div>';
     }
     $html = '';
-    foreach ($rooms as $i => $r) {
-        $html .= room_card($r, $i);
+    $i = 0;
+    foreach (room_group_by_building($rooms) as $building => $group) {
+        $avail = 0;
+        $occ = 0;
+        foreach ($group as $r) {
+            if ($r['computed'] === 'available') {
+                $avail++;
+            } elseif ($r['computed'] === 'occupied') {
+                $occ++;
+            }
+        }
+        $total = count($group);
+        $unavail = $total - $avail - $occ;
+        $html .= '<section class="room-building-section" data-building-section="' . e($building) . '">'
+               . '<div class="room-group-head" data-building="' . e($building) . '">'
+               . '<span class="room-group-head__icon">' . icon('building-2') . '</span>'
+               . '<h2 class="room-group-head__name">' . e($building) . '</h2>'
+               . '<span class="room-group-head__stats">'
+               . '<span class="room-group-head__pill room-group-head__pill--ok">' . icon('circle-check') . $avail . ' available</span>'
+               . '<span class="room-group-head__pill room-group-head__pill--danger">' . icon('clock') . $occ . ' occupied</span>'
+               . ($unavail > 0 ? '<span class="room-group-head__pill room-group-head__pill--off">' . icon('ban') . $unavail . ' unavailable</span>' : '')
+               . '<span class="room-group-head__pill">' . icon('door-open') . $total . ' total</span>'
+               . '</span>'
+               . '</div>';
+        foreach ($group as $r) {
+            $html .= room_card($r, $i++);
+        }
+        $html .= '</section>';
     }
     return $html;
+}
+
+// Group rooms by building; within each building available > occupied > unavailable, then room number.
+// Building order is alphabetical (case-insensitive).
+function room_group_by_building(array $rooms): array
+{
+    $band = ['available' => 0, 'occupied' => 1, 'unavailable' => 2];
+    $groups = [];
+    foreach ($rooms as $r) {
+        $groups[(string)$r['building']][] = $r;
+    }
+    uksort($groups, static fn(string $a, string $b): int => strcasecmp($a, $b));
+    foreach ($groups as &$group) {
+        usort($group, static function (array $a, array $b) use ($band): int {
+            return [
+                $band[$a['computed']] ?? 9,
+                $a['room_number'],
+            ] <=> [
+                $band[$b['computed']] ?? 9,
+                $b['room_number'],
+            ];
+        });
+    }
+    unset($group);
+    return $groups;
 }
 
 // Sorts rooms with available first, followed by building and room number
@@ -243,48 +334,29 @@ function sort_rooms_available_first(array $rooms): array
     return $rooms;
 }
 
-const ROOMS_PER_PAGE = 10;
+// ponytail: landing grid renders ALL rooms (5 cols x infinite rows) — no pagination/load-more.
+const ROOMS_PER_PAGE = PHP_INT_MAX;
 
 function room_page(array $rooms, int $page): array
 {
-    $rooms = sort_rooms_available_first($rooms);
-    $pages = max(1, (int)ceil(count($rooms) / ROOMS_PER_PAGE));
-    $page  = max(1, min($page, $pages));
+    // Flatten grouped order (building-major) so API rooms[] matches rendered cards.
+    $flat = [];
+    foreach (room_group_by_building(sort_rooms_available_first($rooms)) as $group) {
+        foreach ($group as $r) {
+            $flat[] = $r;
+        }
+    }
     return [
-        'rooms' => array_slice($rooms, ($page - 1) * ROOMS_PER_PAGE, ROOMS_PER_PAGE),
-        'page'  => $page,
-        'pages' => $pages,
-        'total' => count($rooms),
+        'rooms' => $flat,
+        'page'  => 1,
+        'pages' => 1,
+        'total' => count($flat),
     ];
 }
 
 function room_pager_html(int $total, int $page, ?callable $hrefFor = null): string
 {
-    $pages = max(1, (int)ceil($total / ROOMS_PER_PAGE));
-    if ($total <= ROOMS_PER_PAGE) {
-        return '<div id="roomPager" class="load-more-wrap"></div>';
-    }
-
-    $loaded = min($total, $page * ROOMS_PER_PAGE);
-    $remaining = max(0, $total - $loaded);
-
-    if ($page >= $pages) {
-        return '<div id="roomPager" class="load-more-wrap">'
-            . '<p class="load-more-meta muted small">All ' . $total . ' classrooms loaded</p>'
-            . '</div>';
-    }
-
-    $nextPage = $page + 1;
-    $targetHref = $hrefFor ? $hrefFor($nextPage) : '#';
-
-    return '<div id="roomPager" class="load-more-wrap">'
-        . '<a href="' . e($targetHref) . '" class="btn btn--outline btn--lg load-more-btn" id="loadMoreBtn" data-next-page="' . $nextPage . '" role="button">'
-        . icon('arrow-down') . ' '
-        . '<span class="load-more-text">Load more classrooms</span> '
-        . '<span class="load-more-count muted small">(' . $remaining . ' remaining)</span>'
-        . '</a>'
-        . '<p class="load-more-meta muted small">Showing ' . $loaded . ' of ' . $total . ' classrooms</p>'
-        . '</div>';
+    return '<div id="roomPager" class="load-more-wrap"></div>';
 }
 
 const ADMIN_PER_PAGE = 10;

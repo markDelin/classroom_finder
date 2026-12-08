@@ -26,23 +26,8 @@ if (!empty($_GET['id'])) {
     $rooms = room_fetch_all($filters);
 }
 
-$page = max(1, (int)($_GET['page'] ?? 1));
-$cumulative = !empty($_GET['cumulative']);
-
-if ($cumulative) {
-    $roomsSorted = sort_rooms_available_first($rooms);
-    $total = count($roomsSorted);
-    $pages = max(1, (int)ceil($total / ROOMS_PER_PAGE));
-    $page = max(1, min($page, $pages));
-    $pg = [
-        'rooms' => array_slice($roomsSorted, 0, $page * ROOMS_PER_PAGE),
-        'page'  => $page,
-        'pages' => $pages,
-        'total' => $total,
-    ];
-} else {
-    $pg = room_page($rooms, $page);
-}
+// ponytail: always return ALL filtered rooms — grid is 5 cols x infinite rows, no pagination.
+$pg = room_page($rooms, 1);
 
 if (($_GET['format'] ?? '') === 'html') {
     header('Content-Type: text/html; charset=utf-8');
@@ -66,6 +51,7 @@ json_response([
     'pages'      => $pg['pages'],
     'has_more'   => $pg['page'] < $pg['pages'],
     'cards_html' => room_cards_html($pg['rooms']),
+    'chips_html' => room_building_chips_html($pg['rooms'], (string)($filters['building'] ?? '')),
     'pager_html' => room_pager_html($pg['total'], $pg['page']),
     'html'  => ($_GET['with_html'] ?? '') === '1'
         ? '<section id="roomGrid" class="room-grid" data-refresh="' . get_setting_int('landing_refresh_seconds', 15) . '" data-page="' . $pg['page'] . '">'
